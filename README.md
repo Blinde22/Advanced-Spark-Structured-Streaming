@@ -1,89 +1,92 @@
-# Lab — Advanced Spark Structured Streaming  
+# Lab — Advanced Spark Structured Streaming
+
 ## Time, State, and Data Quality
 
----
-
-## Context
-In Lab 1 for Spark Streaming, you learned how to connect Kafka to Spark Structured Streaming and apply basic transformations.
-
-In this lab, you will work with **structured but dirty streaming data** and explore the **core challenges of real-world stream processing**:
+In the previous lab, you connected Kafka to Spark Structured Streaming and applied basic transformations. In this lab, you will work with **structured but dirty streaming data** and explore the **core challenges of real-world stream processing**:
 state, event time, windowing, watermarks, and data quality.
 
----
 
 ## Prerequisites
-You must have:
-- Docker installed and running
-- Kafka running via Docker
-- Apache Spark available (local or Docker)
-- Python 3.9+
 
----
+- Docker installed and running
+- Kafka running in Docker
+- Apache Spark available locally or in Docker
+- Python 3.9 or later
+- A Spark Kafka connector compatible with your Spark installation
 
 ## Architecture
-Kafka (JSON events) → Spark Structured Streaming → Validation / Aggregation → Output
 
+Kafka receives JSON events. Spark Structured Streaming reads and validates them. Valid events go to the windowed aggregation queries, and invalid events go to a separate output for inspection.
 
-Kafka handles **ingestion and durability**.  
-Spark handles **structure, time, and state**.
+## 1. Read and validate the input
 
----
+Read the JSON events from Kafka and define an explicit schema. Identify the field that contains the **event timestamp** and choose a grouping key, such as a device ID, user ID, or country.
 
-## Data
+The dataset may contain malformed JSON, missing fields, incorrect types, or values that violate your validation rules. **Use the original dataset without editing it.** Handle these problems in your streaming application.
 
-The dataset may include invalid JSON, missing fields, wrong types, and inconsistent values.
+Split the records into two streams:
 
-⚠️ You must not modify the input data.
+- **Valid events** meet the schema and the validation rules needed for the aggregation.
+- **Invalid events** are written to a separate sink or Kafka topic. Keep the original payload and include a rejection reason so you can inspect failures.
 
----
+Verify that the application continues processing valid events when it encounters bad data.
 
-## Handle Dirty Data
-Separate the stream into:
-- **Valid events** (correct schema and values)
-- **Invalid events** (malformed, missing, or incorrect data)
+## 2. Use event time and configure a watermark
 
-Requirements:
-- The application must not crash
-- Invalid events must be isolated (e.g., separate sink or topic)
+Use the timestamp in each valid event to assign it to a window. Configure a watermark delay, such as **10 minutes**, and use the same delay when comparing window types.
 
----
+The event timestamp determines **which window** an event belongs to. The watermark tracks **how far processing has progressed in event time** and helps Spark decide when it can remove old window state.
 
-## Event Time and Watermarks
-- Use event time instead of processing time
-- Define a watermark (e.g. 10 minutes)
-- Observe how late data is handled
+If the dataset contains an out-of-order event, record its event timestamp, the window it belongs to, and whether it changes the result. If the dataset has no suitable late event, explain the expected behavior with a short timestamp example in your lab notes.
 
-Key idea: state must be bounded in infinite streams.
+## 3. Compare three window types
 
----
+Run all three aggregations on the same valid input. Use the same grouping key and aggregation so that the window type is the main difference. **Counting events per key** is a good starting point.
 
-## Windowed Aggregations
-Perform stateful aggregations, such as:
-- Average temperature per device per time window
-- Event count per country per window
+| Window type | Suggested configuration | What to investigate |
+|---|---|---|
+| **Tumbling** | 5-minute windows | Each event belongs to one fixed, non-overlapping interval. |
+| **Sliding** | 5-minute windows with a 1-minute slide | An event can contribute to several overlapping intervals. |
+| **Session** | 2-minute inactivity gap per key | Events close together form a session. A sufficiently long gap separates sessions. |
 
-Use event-time windows.
+### Experiment A — Tumbling windows
 
----
+Pick an event near a window boundary. Predict which window it belongs to, then check Spark’s output. Explain what happens to an event whose timestamp is exactly on the boundary.
 
-## Write Streaming Results
-Write results to one or more sinks:
-- Console (for debugging)
-- File sink (Parquet or JSON)
-- Kafka topic
+### Experiment B — Sliding windows
 
-Experiment with output modes:
-- `append`
-- `update`
-- `complete`
+Pick one event and list the windows you expect it to contribute to. Compare your prediction with the output. Explain why the same event can appear in multiple counts.
 
----
+### Experiment C — Session windows
 
-## Expected Outcome
-At the end of this lab, you should have:
-- A robust Spark Structured Streaming application
-- Correct handling of dirty streaming data
-- Stateful, windowed aggregations
-- A clear understanding of time and state in streams
+Pick a key with several events. Order those events by event time and inspect the gaps between consecutive timestamps. Predict where sessions will split. Change the inactivity gap and explain what happens to the number or duration of sessions.
 
-If your application crashes on bad data, the lab is **not complete**.
+If the original dataset lacks a useful boundary, overlap, or inactivity example, use a small timestamp example in your notes to explain what you would expect.
+
+## 4. Write and inspect the results
+
+Write the aggregation results to one or more sinks:
+
+- **Console** for debugging and comparing the queries
+- **Files** in Parquet or JSON
+- **Kafka** for downstream consumers
+
+Experiment with `append`, `update`, and `complete` where supported. Record at least one working output mode for each window type and explain when its results appear. If Spark rejects a query, output mode, or sink combination, record the error and select a compatible combination.
+
+Use a separate checkpoint location for each distinct query so the experiments keep their progress and state independently.
+
+## What to submit
+
+- The Spark Structured Streaming application and instructions for running it.
+- One sample of rejected data with an explanation of why it was rejected.
+- One output sample for each of the three window types, with the configuration used.
+- A short comparison of how the same events were grouped, with one use case for each window type.
+- A brief explanation of how the watermark affected a late event, using an observed result or a worked timestamp example.
+
+## Completion checklist
+
+- [ ] The original input data is unmodified.
+- [ ] Invalid records are isolated and the application continues processing.
+- [ ] All three aggregations use event time.
+- [ ] Tumbling, sliding, and session window results are compared.
+- [ ] The watermark and output mode choices are explained.
