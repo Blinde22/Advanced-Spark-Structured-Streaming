@@ -168,8 +168,10 @@ def main():
 
     try:
         print("Streaming validation started", flush=True)
-        time.sleep(60)
-
+        spark.streams.awaitAnyTermination()
+    except KeyboardInterrupt:
+        print("Stopping Spark...", flush=True)
+        
     finally:
         print("Stopping Spark...", flush=True)
         session_query.stop()
